@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ThumbnailBoard</title>
+<style>
+/* ─── Reset ─── */
+* { margin:0; padding:0; box-sizing:border-box; }
+
+/* ─── YouTube dark-mode palette ─── */
+:root {
+  --bg:        #0f0f0f;
+  --bg-deep:   #121212;
+  --bg-hover:  #272727;
+  --bg-raised: #1f1f1f;
+  --border:    #3f3f3f;
+  --t1:        #f1f1f1;
+  --t2:        #aaaaaa;
+  --t3:        #717171;
+  --accent:    #3ea6ff;
+  --red:       #ff0000;
+  --red-dk:    #cc0000;
+  --sidebar-w: 248px;
+}
+
+body {
+  font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  background:var(--bg); color:var(--t1);
+  min-height:100vh;
+  /* no display:flex — sidebar is fixed, right-panel uses margin-left */
+}
+
+/* ════════════════════════════════════════
+   SIDEBAR
+   ════════════════════════════════════════ */
+.sidebar {
+  width:var(--sidebar-w);
+  min-width:var(--sidebar-w);
+  height:100vh;
+  background:var(--bg);
+  border-right:1px solid var(--border);
+  display:flex; flex-direction:column;
+  position:fixed; top:0; left:0; z-index:90;
+  transition:transform .24s ease;
+}
+.sidebar.hidden { transform:translateX(-100%); }
+
+/* sidebar logo area */
+.sidebar-logo {
+  height:64px;
+  display:flex; align-items:center; gap:10px;
+  padding:0 18px;
+  border-bottom:1px solid var(--border);
+  flex-shrink:0;
+}
+.sidebar-logo-icon {
+  width:32px; height:32px;
+  background:var(--red); border-radius:7px;
+  display:flex; align-items:center; justify-content:center;
+}
+.sidebar-logo-icon svg { width:17px; height:17px; fill:#fff; }
+.sidebar-logo-text { font-size:18px; font-weight:700; color:var(--t1); }
+
+/* section label */
+.sidebar-label {
+  padding:18px 18px 8px;
+  font-size:11px; font-weight:700;
+  color:var(--t3); text-transform:uppercase;
+  letter-spacing:.8px; flex-shrink:0;
+}
+
+/* board list scrollable area */
+.board-list {
+  flex:1; overflow-y:auto;
+  padding:0 10px 12px;
+}
+.board-list::-webkit-scrollbar { width:6px; }
+.board-list::-webkit-scrollbar-track { background:transparent; }
+.board-list::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+
+/* single board row */
+.board-item {
+  display:flex; align-items:center; gap:10px;
+  padding:8px 10px; border-radius:8px;
+  cursor:pointer; position:relative;
+  transition:background .15s; user-select:none;
+}
+.board-item:hover { background:var(--bg-hover); }
+.board-item.active { background:var(--bg-raised); }
+.board-item.active .board-name { color:#fff; font-weight:600; }
+
+.board-emoji {
+  width:34px; height:34px; flex-shrink:0;
+  background:var(--bg-hover); border-radius:8px;
+  display:flex; align-items:center; justify-content:center;
+  font-size:18px;
+}
+.board-item.active .board-emoji { background:var(--bg-raised); border:1px solid var(--border); }
+
+.board-text { flex:1; min-width:0; }
+.board-name { font-size:13px; color:var(--t2); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.board-count { font-size:11px; color:var(--t3); }
+
+/* ⋮ dots on hover */
+.board-dots {
+  width:24px; height:24px;
+  background:none; border:none; border-radius:50%;
+  cursor:pointer; display:flex; align-items:center; justify-content:center;
+  opacity:0; transition:opacity .15s,background .15s;
+}
+.board-item:hover .board-dots { opacity:1; }
+.board-dots:hover { background:var(--bg-raised); }
+.board-dots svg { width:14px; height:14px; fill:var(--t2); }
+
+/* "+ New Board" button at bottom of sidebar */
+.sidebar-new-board {
+  flex-shrink:0;
+  margin:4px 10px 14px;
+  padding:10px 14px;
+  background:transparent; border:1px dashed var(--border);
+  border-radius:8px; color:var(--t2);
+  font-size:13px; font-weight:500;
+  cursor:pointer; display:flex; align-items:center; gap:8px;
+  transition:background .15s, border-color .15s, color .15s;
+}
+.sidebar-new-board:hover { background:var(--bg-hover); border-color:var(--accent); color:var(--accent); }
+.sidebar-new-board svg { width:16px; height:16px; fill:currentColor; }
+
+/* ════════════════════════════════════════
+   RIGHT PANEL (header + content)
+   ════════════════════════════════════════ */
+.right-panel {
+  margin-left:var(--sidebar-w);
+  transition:margin-left .24s ease;
+  display:flex; flex-direction:column;
+  height:100vh;          /* exact viewport height */
+  overflow-y:auto;       /* scroll lives here — makes sticky header work */
+}
+.right-panel.expanded { margin-left:0; }
+
+/* ════════════════════════════════════════
+   HEADER
+   ════════════════════════════════════════ */
+.header {
+  position:sticky; top:0; z-index:80;
+  background:var(--bg);
+  border-bottom:1px solid var(--border);
+  padding:0 22px; height:64px;
+  display:flex; align-items:center; justify-content:space-between;
+  flex-shrink:0;   /* never let the flex column squish the header */
+  min-width:0;     /* prevent flex overflow */
+}
+.header-left { display:flex; align-items:center; gap:14px; }
+
+/* hamburger */
+.hamburger {
+  width:36px; height:36px;
+  background:none; border:none; border-radius:50%;
+  cursor:pointer; display:flex; align-items:center; justify-content:center;
+  transition:background .15s;
+}
+.hamburger:hover { background:var(--bg-hover); }
+.hamburger svg { width:20px; height:20px; fill:var(--t1); }
+
+/* current board title in header */
+.header-board-title {
+  font-size:16px; font-weight:600; color:var(--t1);
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  max-width:220px;
+}
+
+/* view toggle */
+.view-toggle {
+  display:flex; background:var(--bg-hover);
+  border-radius:8px; padding:3px; gap:2px;
+  margin-left:6px;
+}
+.view-btn {
+  padding:6px 12px; background:transparent; border:none;
+  border-radius:6px; cursor:pointer;
+  color:var(--t2); font-size:12px; font-weight:500;
+  display:flex; align-items:center; gap:5px;
+  transition:background .15s,color .15s;
+}
+.view-btn svg { width:14px; height:14px; fill:currentColor; }
+.view-btn.active { background:var(--bg-raised); color:#fff; }
+.view-btn:hover:not(.active) { color:#fff; }
+
+/* header right */
+.header-actions { display:flex; gap:8px; align-items:center; }
+
+.icon-btn {
+  width:36px; height:36px;
+  background:var(--bg-hover); border:1px solid var(--border);
+  border-radius:50%; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  transition:background .15s; position:relative;
+}
+.icon-btn:hover { background:var(--bg-raised); }
+.icon-btn svg { width:18px; height:18px; fill:var(--t1); }
+
+.add-btn {
+  display:flex; align-items:center; gap:6px;
+  padding:7px 16px;
+  background:var(--red); color:#fff; border:none;
+  border-radius:20px; font-size:13px; font-weight:600;
+  cursor:pointer; transition:background .15s;
+}
+.add-btn:hover { background:var(--red-dk); }
+.add-btn svg { width:15px; height:15px; fill:currentColor; }
+
+/* ════════════════════════════════════════
+   CONTROLS BAR
+   ════════════════════════════════════════ */
+.controls-bar {
+  padding:10px 22px;
+  background:var(--bg); border-bottom:1px solid var(--border);
+  display:flex; gap:10px; flex-wrap:wrap; align-items:center;
+  flex-shrink:0;
+}
+.search-wrap { display:flex; flex:1; max-width:380px; min-width:180px; }
+.search-input {
+  flex:1; height:36px; padding:0 14px;
+  background:var(--bg-hover); border:1px solid var(--border);
+  border-right:none; border-radius:18px 0 0 18px;
+  color:var(--t1); font-size:13px; outline:none;
+  transition:border-color .15s;
+}
+.search-input:focus { border-color:var(--accent); }
+.search-input::placeholder { color:var(--t3); }
+.search-btn {
+  height:36px; width:42px;
+  background:var(--bg-hover); border:1px solid var(--border);
+  border-radius:0 18px 18px 0; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  transition:background .15s;
+}
+.search-btn:hover { background:var(--bg-raised); }
+.search-btn svg { width:16px; height:16px; fill:var(--t1); }
+
+/* chips */
+.chips { display:flex; gap:6px; flex-wrap:wrap; }
+.chip {
+  padding:6px 14px;
+  background:var(--bg-hover); border:1px solid var(--border);
+  border-radius:18px; color:var(--t2); font-size:12px;
+  cursor:pointer; user-select:none;
+  transition:background .15s,color .15s,border-color .15s;
+}
+.chip:hover { background:var(--bg-raised); color:#fff; }
+.chip.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+
+/* ════════════════════════════════════════
+   STATS BAR
+   ════════════════════════════════════════ */
+.stats-bar {
+  padding:8px 22px;
+  background:var(--bg); border-bottom:1px solid var(--border);
+  display:flex; justify-content:space-between; align-items:center;
+  font-size:12px; color:var(--t2); flex-shrink:0;
+}
+.stats-left { display:flex; gap:18px; }
+.stats-left strong { color:var(--t1); }
+.sort-select {
+  padding:4px 8px;
+  background:var(--bg-hover); border:1px solid var(--border);
+  border-radius:6px; color:var(--t1); font-size:12px;
+  outline:none; cursor:pointer;
+}
+
+/* ════════════════════════════════════════
+   MAIN GRID / LIST
+   ════════════════════════════════════════ */
+.main { padding:22px; min-height:0; }
+.thumbnail-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(320px,1fr));
+  gap:18px;
+}
+.thumbnail-list {
+  display:flex; flex-direction:column;
+  gap:12px; max-width:960px; margin:0 auto;
+}
+
+/* ════════════════════════════════════════
+   VIDEO CARD
+   ════════════════════════════════════════ */
+.video-card {
+  cursor:pointer; border-radius:10px;
+  overflow:hidden; background:transparent;
+  transition:background .2s;
+}
+.video-card:hover { background:var(--bg-hover); }
+.video-card.dragging { opacity:.4; }
+
+.video-card.list-item {
+  display:flex; gap:12px; padding:8px; border-radius:10px;
+}
+.video-card.list-item .thumb-wrap { width:240px; max-width:100%; flex-shrink:0; }
+.video-card.list-item .video-info { padding:0; flex:1; }
+
+.thumb-wrap {
+  position:relative; width:100%; aspect-ratio:16/9;
+  border-radius:10px; overflow:hidden;
+  background:var(--bg-hover);
+}
+.thumb-wrap img {
+  width:100%; height:100%; object-fit:cover;
+  transition:transform .25s;
+}
+.video-card:hover .thumb-wrap img { transform:scale(1.06); }
+
+.duration {
+  position:absolute; bottom:5px; right:5px;
+  background:rgba(0,0,0,.85); color:#fff;
+  padding:2px 6px; border-radius:3px;
+  font-size:11px; font-weight:600;
+}
+.cat-badge {
+  position:absolute; top:5px; left:5px;
+  background:rgba(62,166,255,.88); color:#fff;
+  padding:2px 8px; border-radius:9px;
+  font-size:10px; font-weight:700;
+  text-transform:uppercase; letter-spacing:.4px;
+}
+.del-btn {
+  position:absolute; top:5px; right:5px;
+  width:28px; height:28px;
+  background:rgba(0,0,0,.75); border:none;
+  border-radius:50%; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  opacity:0; transition:opacity .2s,background .15s;
+}
+.video-card:hover .del-btn { opacity:1; }
+.del-btn:hover { background:rgba(255,0,0,.85); }
+.del-btn svg { width:14px; height:14px; fill:#fff; }
+
+.video-info { display:flex; gap:9px; padding:9px 3px 3px; }
+.avatar {
+  width:33px; height:33px; border-radius:50%;
+  background:var(--bg-hover); flex-shrink:0;
+  display:flex; align-items:center; justify-content:center;
+  font-size:14px; font-weight:600; color:var(--t1);
+}
+.video-details { flex:1; min-width:0; }
+.video-title {
+  font-size:13px; font-weight:600; color:var(--t1);
+  line-height:1.4; margin-bottom:2px;
+  display:-webkit-box; -webkit-line-clamp:2;
+  -webkit-box-orient:vertical; overflow:hidden;
+}
+.channel-name { font-size:12px; color:var(--t2); margin-bottom:1px; }
+.video-meta { font-size:11px; color:var(--t3); }
+
+/* ════════════════════════════════════════
+   EMPTY STATE
+   ════════════════════════════════════════ */
+.empty-state {
+  grid-column:1/-1;
+  display:flex; flex-direction:column;
+  align-items:center; justify-content:center;
+  padding:80px 20px; text-align:center;
+}
+.empty-icon {
+  width:100px; height:100px;
+  background:var(--bg-hover); border-radius:50%;
+  display:flex; align-items:center; justify-content:center;
+  margin-bottom:20px;
+}
+.empty-icon svg { width:42px; height:42px; fill:var(--t3); }
+.empty-state h2 { font-size:20px; font-weight:600; margin-bottom:6px; }
+.empty-state p { font-size:13px; color:var(--t2); margin-bottom:20px; max-width:340px; }
+
+/* ════════════════════════════════════════
+   MODALS (shared)
+   ════════════════════════════════════════ */
+.modal-overlay {
+  position:fixed; inset:0;
+  background:rgba(0,0,0,.7);
+  display:none; align-items:center; justify-content:center;
+  z-index:200;
+}
+.modal-overlay.active { display:flex; }
+.modal {
+  background:var(--bg-raised); border-radius:14px;
+  width:90%; max-width:420px;
+  padding:26px 26px 22px;
+  animation:modalIn .2s ease;
+}
+@keyframes modalIn {
+  from { transform:translateY(16px); opacity:0; }
+  to   { transform:translateY(0);    opacity:1; }
+}
+.modal-header {
+  display:flex; align-items:center;
+  justify-content:space-between; margin-bottom:20px;
+}
+.modal-header h2 { font-size:17px; font-weight:600; color:var(--t1); }
+.modal-close {
+  width:30px; height:30px;
+  background:none; border:none; border-radius:50%;
+  cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  transition:background .15s;
+}
+.modal-close:hover { background:var(--bg-hover); }
+.modal-close svg { width:17px; height:17px; fill:var(--t1); }
+
+/* thumbnail modal input row */
+.input-row { display:flex; gap:10px; }
+.link-input {
+  flex:1; height:42px; padding:0 13px;
+  background:var(--bg-deep); border:1px solid var(--border);
+  border-radius:8px; color:var(--t1); font-size:13px;
+  outline:none; transition:border-color .15s;
+}
+.link-input:focus { border-color:var(--accent); }
+.link-input::placeholder { color:var(--t3); }
+.submit-btn {
+  height:42px; padding:0 20px;
+  background:var(--red); border:none; border-radius:8px;
+  color:#fff; font-size:13px; font-weight:700;
+  cursor:pointer; white-space:nowrap;
+  transition:background .15s;
+}
+.submit-btn:hover { background:var(--red-dk); }
+
+/* board modal extras */
+.board-name-input {
+  width:100%; height:42px; padding:0 13px;
+  background:var(--bg-deep); border:1px solid var(--border);
+  border-radius:8px; color:var(--t1); font-size:14px;
+  outline:none; transition:border-color .15s;
+  margin-bottom:14px;
+}
+.board-name-input:focus { border-color:var(--accent); }
+.board-name-input::placeholder { color:var(--t3); }
+
+.emoji-row { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:20px; }
+.emoji-opt {
+  width:36px; height:36px;
+  background:var(--bg-hover); border:2px solid transparent;
+  border-radius:8px; cursor:pointer;
+  display:flex; align-items:center; justify-content:center;
+  font-size:18px; transition:border-color .15s,background .15s;
+}
+.emoji-opt:hover { background:var(--bg-raised); }
+.emoji-opt.pick { border-color:var(--accent); background:var(--bg-raised); }
+
+.modal-footer { display:flex; justify-content:flex-end; gap:8px; }
+.btn-ghost {
+  height:38px; padding:0 16px;
+  background:transparent; border:1px solid var(--border);
+  border-radius:8px; color:var(--t1); font-size:13px;
+  cursor:pointer; transition:background .15s;
+}
+.btn-ghost:hover { background:var(--bg-hover); }
+
+/* ════════════════════════════════════════
+   CONTEXT MENU (board ⋮)
+   ════════════════════════════════════════ */
+.ctx-menu {
+  position:fixed; z-index:300;
+  background:var(--bg-raised); border:1px solid var(--border);
+  border-radius:8px; min-width:170px;
+  box-shadow:0 8px 28px rgba(0,0,0,.55);
+  overflow:hidden; display:none;
+}
+.ctx-menu.show { display:block; }
+.ctx-item {
+  padding:10px 14px; color:var(--t1); font-size:13px;
+  cursor:pointer; display:flex; align-items:center;
+  gap:10px; transition:background .12s;
+}
+.ctx-item:hover { background:var(--bg-hover); }
+.ctx-item svg { width:15px; height:15px; fill:currentColor; }
+.ctx-item.danger { color:#ff5252; }
+.ctx-item.danger:hover { background:rgba(255,82,82,.1); }
+
+/* ════════════════════════════════════════
+   DROPDOWN (header ⋮)
+   ════════════════════════════════════════ */
+.dropdown { position:relative; }
+.dropdown-menu {
+  position:absolute; top:calc(100% + 6px); right:0;
+  background:var(--bg-raised); border:1px solid var(--border);
+  border-radius:8px; min-width:170px;
+  box-shadow:0 8px 24px rgba(0,0,0,.45);
+  display:none; z-index:150; overflow:hidden;
+}
+.dropdown-menu.active { display:block; }
+.dropdown-item {
+  padding:10px 14px; color:var(--t1); font-size:13px;
+  cursor:pointer; display:flex; align-items:center;
+  gap:10px; transition:background .12s;
+}
+.dropdown-item:hover { background:var(--bg-hover); }
+.dropdown-item svg { width:16px; height:16px; fill:currentColor; }
+
+/* ════════════════════════════════════════
+   TOAST
+   ════════════════════════════════════════ */
+.toast {
+  position:fixed; bottom:22px; right:22px;
+  background:var(--bg-raised); color:var(--t1);
+  padding:13px 18px; border-radius:8px;
+  border:1px solid var(--border);
+  box-shadow:0 6px 20px rgba(0,0,0,.4);
+  display:none; align-items:center; z-index:250;
+  font-size:13px; max-width:260px;
+  animation:toastIn .25s ease;
+}
+@keyframes toastIn {
+  from { transform:translateX(110%); opacity:0; }
+  to   { transform:translateX(0);    opacity:1; }
+}
+.toast.active  { display:flex; }
+.toast.success { border-left:3px solid #4caf50; }
+.toast.error   { border-left:3px solid var(--red); }
+
+/* dim overlay behind mobile sidebar */
+.sidebar-dim {
+  position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:85; display:none;
+}
+.sidebar-dim.show { display:block; }
+
+/* ════════════════════════════════════════
+   RESPONSIVE
+   ════════════════════════════════════════ */
+@media(max-width:860px){
+  .sidebar { transform:translateX(-100%); }
+  .sidebar.slide-in { transform:translateX(0); }
+  .right-panel { margin-left:0 !important; }
+}
+@media(max-width:600px){
+  .view-toggle { display:none; }
+  .header-board-title { max-width:140px; font-size:14px; }
+  .thumbnail-grid { grid-template-columns:1fr; }
+  .video-card.list-item { flex-direction:column; }
+  .video-card.list-item .thumb-wrap { width:100%; }
+  .add-btn span { display:none; }
+  .add-btn { padding:7px; border-radius:50%; width:36px; height:36px; }
+}
+</style>
+</head>
+<body>
+
+<!-- ─── SIDEBAR ─── -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <div class="sidebar-logo-icon">
+      <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+    </div>
+    <span class="sidebar-logo-text">ThumbnailBoard</span>
+  </div>
+  <div class="sidebar-label">My Boards</div>
+  <div class="board-list" id="boardList"><!-- JS renders --></div>
+  <button class="sidebar-new-board" onclick="openBoardModal()">
+    <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+    New Board
+  </button>
+</aside>
+
+<!-- mobile dim overlay -->
+<div class="sidebar-dim" id="sidebarDim" onclick="closeMobileSidebar()"></div>
+
+<!-- ─── RIGHT PANEL ─── -->
+<div class="right-panel" id="rightPanel">
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="header-left">
+      <button class="hamburger" onclick="toggleSidebar()">
+        <svg viewBox="0 0 24 24"><path d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+      </button>
+      <span class="header-board-title" id="headerTitle">Board</span>
+      <div class="view-toggle">
+        <button class="view-btn active" onclick="setView('grid',this)">
+          <svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z"/></svg>
+          Grid
+        </button>
+        <button class="view-btn" onclick="setView('list',this)">
+          <svg viewBox="0 0 24 24"><path d="M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z"/></svg>
+          List
+        </button>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <div class="dropdown">
+        <button class="icon-btn" onclick="toggleDropdown()">
+          <svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+        </button>
+        <div class="dropdown-menu" id="dropdownMenu">
+          <div class="dropdown-item" onclick="clearThumbnails()">
+            <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            Clear All Thumbnails
+          </div>
+        </div>
+      </div>
+      <button class="add-btn" onclick="openThumbModal()">
+        <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+        <span>Add</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTROLS -->
+  <div class="controls-bar">
+    <div class="search-wrap">
+      <input class="search-input" id="searchInput" placeholder="Search thumbnails…" oninput="renderGrid()">
+      <button class="search-btn">
+        <svg viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+      </button>
+    </div>
+    <div class="chips" id="chips">
+      <div class="chip active" data-cat="All">All</div>
+      <div class="chip" data-cat="Tutorial">Tutorial</div>
+      <div class="chip" data-cat="Review">Review</div>
+      <div class="chip" data-cat="Gaming">Gaming</div>
+      <div class="chip" data-cat="Tech">Tech</div>
+      <div class="chip" data-cat="Lifestyle">Lifestyle</div>
+    </div>
+  </div>
+
+  <!-- STATS -->
+  <div class="stats-bar">
+    <div class="stats-left">
+      <span>Total: <strong id="totalCount">0</strong></span>
+      <span>Showing: <strong id="showCount">0</strong></span>
+    </div>
+    <select class="sort-select" id="sortSelect" onchange="renderGrid()">
+      <option value="newest">Newest First</option>
+      <option value="oldest">Oldest First</option>
+      <option value="title-asc">Title A–Z</option>
+      <option value="title-desc">Title Z–A</option>
+    </select>
+  </div>
+
+  <!-- GRID -->
+  <main class="main">
+    <div class="thumbnail-grid" id="grid"></div>
+  </main>
+</div>
+
+<!-- ═══ MODAL: Add Thumbnail ═══ -->
+<div class="modal-overlay" id="thumbOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>Add Thumbnail</h2>
+      <button class="modal-close" onclick="closeThumbModal()">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="input-row">
+      <input class="link-input" id="linkInput" placeholder="Paste video link…" autocomplete="off">
+      <button class="submit-btn" onclick="addThumbnail()">Submit</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL: New / Edit Board ═══ -->
+<div class="modal-overlay" id="boardOverlay">
+  <div class="modal">
+    <div class="modal-header">
+      <h2 id="boardModalH2">New Board</h2>
+      <button class="modal-close" onclick="closeBoardModal()">
+        <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <input class="board-name-input" id="boardNameInput" placeholder="Board name…" autocomplete="off">
+    <div class="emoji-row" id="emojiRow"></div>
+    <div class="modal-footer">
+      <button class="btn-ghost" onclick="closeBoardModal()">Cancel</button>
+      <button class="submit-btn" id="boardSubmitBtn" onclick="submitBoard()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ CONTEXT MENU ═══ -->
+<div class="ctx-menu" id="ctxMenu">
+  <div class="ctx-item" onclick="ctxAction('rename')">
+    <svg viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34c-.39-.39-1.02-.39-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+    Rename
+  </div>
+  <div class="ctx-item danger" onclick="ctxAction('delete')">
+    <svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+    Delete Board
+  </div>
+</div>
+
+<!-- ─── TOAST ─── -->
+<div class="toast" id="toast"><span id="toastMsg"></span></div>
+
+
+
+<!-- ═══════════════════════════════════════════════════
+     JAVASCRIPT
+     ═══════════════════════════════════════════════════ -->
+<script>
+const EMOJIS = ['💻','🎮','📺','🎨','🎵','📚','🏋️','🌍','🍽️','🚀','📸','⚽','🎬','🔬','✈️','🎭'];
+
+// ─── STATE ────────────────────────────────────────────────────
+let boards = {};
+let activeBoardId = null;
+let currentView = 'grid';
+let activeCategory = 'All';
+let sidebarVisible = true;   // desktop toggle
+let ctxTargetId = null;      // which board the context menu is for
+let editingBoardId = null;   // null = create, string = rename
+let chosenEmoji = '💻';
+
+// ─── INIT ─────────────────────────────────────────────────────
+(async function init(){
+  try {
+    const res = await fetch('/api/boards');
+    if (!res.ok) throw new Error('Failed to load boards');
+    const boardList = await res.json();
+    boards = {};
+    for (const b of boardList) {
+      boards[b.id] = { id: b.id, name: b.name, emoji: b.emoji, thumbnails: [] };
+    }
+    const ids = Object.keys(boards);
+    activeBoardId = ids[0] || null;
+    if (activeBoardId) await loadThumbnails(activeBoardId);
+    renderSidebar();
+    renderGrid();
+  } catch (err) {
+    console.error(err);
+    toast('Failed to load boards.', 'error');
+  }
+
+  // chip delegation
+  document.getElementById('chips').addEventListener('click', function(e){
+    const c = e.target.closest('.chip');
+    if(!c) return;
+    document.querySelectorAll('.chip').forEach(x=>x.classList.remove('active'));
+    c.classList.add('active');
+    activeCategory = c.dataset.cat;
+    renderGrid();
+  });
+
+  // global click — close menus
+  document.addEventListener('click', function(e){
+    if(!e.target.closest('.dropdown')) document.getElementById('dropdownMenu').classList.remove('active');
+    if(!e.target.closest('.board-dots') && !e.target.closest('.ctx-menu')) document.getElementById('ctxMenu').classList.remove('show');
+  });
+})();
+
+async function loadThumbnails(boardId) {
+  try {
+    const res = await fetch(`/api/boards/${boardId}/thumbnails`);
+    if (!res.ok) throw new Error('Failed to load thumbnails');
+    const thumbs = await res.json();
+    boards[boardId].thumbnails = thumbs;
+  } catch (err) {
+    console.error(err);
+    toast('Failed to load thumbnails.', 'error');
+  }
+}
+
+function cur(){ return boards[activeBoardId] || null; }
+
+// ─── SIDEBAR ──────────────────────────────────────────────────
+function renderSidebar(){
+  document.getElementById('boardList').innerHTML = Object.keys(boards).map(id=>{
+    const b = boards[id];
+    return `<div class="board-item${id===activeBoardId?' active':''}" onclick="switchBoard('${id}')">
+      <div class="board-emoji">${b.emoji}</div>
+      <div class="board-text">
+        <div class="board-name">${b.name}</div>
+        <div class="board-count">${b.thumbnails.length} thumbnail${b.thumbnails.length!==1?'s':''}</div>
+      </div>
+      <button class="board-dots" onclick="event.stopPropagation();openCtx(event,'${id}')">
+        <svg viewBox="0 0 24 24"><path d="M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/></svg>
+      </button>
+    </div>`;
+  }).join('');
+  // update header title
+  if(cur()) document.getElementById('headerTitle').textContent = cur().emoji + ' ' + cur().name;
+}
+
+async function switchBoard(id){
+  activeBoardId = id;
+  activeCategory = 'All';
+  document.querySelectorAll('.chip').forEach(c=>c.classList.remove('active'));
+  document.querySelector('.chip[data-cat="All"]').classList.add('active');
+  document.getElementById('searchInput').value = '';
+  await loadThumbnails(id);
+  renderSidebar();
+  renderGrid();
+  if(window.innerWidth<=860) closeMobileSidebar();
+}
+
+function toggleSidebar(){
+  if(window.innerWidth<=860){
+    document.getElementById('sidebar').classList.toggle('slide-in');
+    document.getElementById('sidebarDim').classList.toggle('show');
+  } else {
+    sidebarVisible = !sidebarVisible;
+    document.getElementById('sidebar').classList.toggle('hidden', !sidebarVisible);
+    document.getElementById('rightPanel').classList.toggle('expanded', !sidebarVisible);
+  }
+}
+
+function closeMobileSidebar(){
+  document.getElementById('sidebar').classList.remove('slide-in');
+  document.getElementById('sidebarDim').classList.remove('show');
+}
+
+// ─── CONTEXT MENU ─────────────────────────────────────────────
+function openCtx(e, id){
+  ctxTargetId = id;
+  const menu = document.getElementById('ctxMenu');
+  const rect = e.currentTarget.getBoundingClientRect();
+  menu.style.top  = rect.bottom + 5 + 'px';
+  menu.style.left = Math.min(rect.left - 40, window.innerWidth - 190) + 'px';
+  menu.classList.add('show');
+}
+
+async function ctxAction(action){
+  document.getElementById('ctxMenu').classList.remove('show');
+  const b = boards[ctxTargetId];
+  if(!b) return;
+
+  if(action === 'rename'){
+    editingBoardId = ctxTargetId;
+    chosenEmoji = b.emoji;
+    document.getElementById('boardModalH2').textContent = 'Rename Board';
+    document.getElementById('boardNameInput').value = b.name;
+    document.getElementById('boardSubmitBtn').textContent = 'Save';
+    renderEmojiRow();
+    document.getElementById('boardOverlay').classList.add('active');
+    setTimeout(()=>document.getElementById('boardNameInput').focus(),80);
+    return;
+  }
+
+  if(action === 'delete'){
+    if(Object.keys(boards).length <= 1){ toast("Can't delete the only board.",'error'); return; }
+    if(!confirm('Delete "'+b.name+ '"? This can\'t be undone.')) return;
+    try {
+      const res = await fetch(`/api/boards/${ctxTargetId}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error('Failed to delete board');
+      delete boards[ctxTargetId];
+      if(activeBoardId === ctxTargetId) activeBoardId = Object.keys(boards)[0];
+      renderSidebar(); renderGrid();
+      toast('Board deleted.','success');
+    } catch (err) {
+      console.error(err);
+      toast('Failed to delete board.', 'error');
+    }
+  }
+}
+
+// ─── BOARD MODAL ──────────────────────────────────────────────
+function renderEmojiRow(){
+  document.getElementById('emojiRow').innerHTML = EMOJIS.map(em=>
+    `<div class="emoji-opt${em===chosenEmoji?' pick':''}" onclick="pickEmoji('${em}')">${em}</div>`
+  ).join('');
+}
+
+function pickEmoji(em){
+  chosenEmoji = em;
+  document.querySelectorAll('.emoji-opt').forEach(o=>o.classList.remove('pick'));
+  event.target.classList.add('pick');
+}
+
+function openBoardModal(){
+  editingBoardId = null;
+  chosenEmoji = '💻';
+  document.getElementById('boardModalH2').textContent = 'New Board';
+  document.getElementById('boardNameInput').value = '';
+  document.getElementById('boardSubmitBtn').textContent = 'Create';
+  renderEmojiRow();
+  document.getElementById('boardOverlay').classList.add('active');
+  setTimeout(()=>document.getElementById('boardNameInput').focus(),80);
+}
+
+function closeBoardModal(){
+  document.getElementById('boardOverlay').classList.remove('active');
+  editingBoardId = null;
+}
+
+async function submitBoard(){
+  const name = document.getElementById('boardNameInput').value.trim();
+  if(!name){ toast('Enter a board name.','error'); return; }
+
+  try {
+    if(editingBoardId){
+      const res = await fetch(`/api/boards/${editingBoardId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, emoji: chosenEmoji })
+      });
+      if (!res.ok) throw new Error('Failed to update board');
+      boards[editingBoardId].name = name;
+      boards[editingBoardId].emoji = chosenEmoji;
+      toast('Board renamed!','success');
+    } else {
+      const res = await fetch('/api/boards', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, emoji: chosenEmoji })
+      });
+      if (!res.ok) throw new Error('Failed to create board');
+      const data = await res.json();
+      boards[data.id] = { id: data.id, name, emoji: chosenEmoji, thumbnails: [] };
+      activeBoardId = data.id;
+      toast('Board created!','success');
+    }
+    renderSidebar(); renderGrid(); closeBoardModal();
+  } catch (err) {
+    console.error(err);
+    toast('Failed to save board.', 'error');
+  }
+}
+
+// ─── THUMBNAIL MODAL ──────────────────────────────────────────
+function openThumbModal(){
+  document.getElementById('thumbOverlay').classList.add('active');
+  document.getElementById('linkInput').value = '';
+  setTimeout(()=>document.getElementById('linkInput').focus(),80);
+}
+function closeThumbModal(){
+  document.getElementById('thumbOverlay').classList.remove('active');
+}
+
+// overlay clicks + Escape
+document.getElementById('thumbOverlay').addEventListener('click',function(e){ if(e.target===this) closeThumbModal(); });
+document.getElementById('boardOverlay').addEventListener('click',function(e){ if(e.target===this) closeBoardModal(); });
+document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ closeThumbModal(); closeBoardModal(); }});
+
+// ─── ADD THUMBNAIL ────────────────────────────────────────────
+async function addThumbnail(){
+  const raw = document.getElementById('linkInput').value.trim();
+  if(!raw){ toast('Paste a video link.','error'); return; }
+  if(!cur()){ toast('No board selected.','error'); return; }
+
+  try {
+    const res = await fetch(`/api/boards/${activeBoardId}/thumbnails`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ video_url: raw })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || 'Failed to add thumbnail');
+    }
+    await loadThumbnails(activeBoardId);
+    renderSidebar(); renderGrid(); closeThumbModal();
+    toast('Thumbnail added!','success');
+  } catch (err) {
+    console.error(err);
+    toast(err.message, 'error');
+  }
+}
+
+// ─── DELETE THUMBNAIL ─────────────────────────────────────────
+async function deleteThumbnail(id){
+  if(!cur()) return;
+  try {
+    const res = await fetch(`/api/thumbnails/${id}`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Failed to delete thumbnail');
+    await loadThumbnails(activeBoardId);
+    renderSidebar(); renderGrid();
+    toast('Removed.','success');
+  } catch (err) {
+    console.error(err);
+    toast('Failed to remove thumbnail.', 'error');
+  }
+}
+
+// ─── OPEN LINK ────────────────────────────────────────────────
+function openLink(url,e){
+  if(e.target.closest('.del-btn')) return;
+  if(url && url!=='#') window.open(url,'_blank');
+}
+
+// ─── FILTER + SORT + RENDER GRID ──────────────────────────────
+function getFiltered(){
+  if(!cur()) return [];
+  let list = [...cur().thumbnails];
+  if(activeCategory!=='All') list = list.filter(t=>t.category===activeCategory);
+  const q = document.getElementById('searchInput').value.toLowerCase().trim();
+  if(q) list = list.filter(t=>
+    t.title.toLowerCase().includes(q)||
+    t.channel.toLowerCase().includes(q)||
+    t.category.toLowerCase().includes(q)
+  );
+  const s = document.getElementById('sortSelect').value;
+  if(s==='newest')    list.sort((a,b)=>b.id-a.id);
+  if(s==='oldest')    list.sort((a,b)=>a.id-b.id);
+  if(s==='title-asc') list.sort((a,b)=>a.title.localeCompare(b.title));
+  if(s==='title-desc')list.sort((a,b)=>b.title.localeCompare(a.title));
+  return list;
+}
+
+function renderGrid(){
+  const grid = document.getElementById('grid');
+  const list = getFiltered();
+  document.getElementById('totalCount').textContent = cur() ? cur().thumbnails.length : 0;
+  document.getElementById('showCount').textContent  = list.length;
+
+  if(!list.length){
+    grid.className = 'thumbnail-grid';
+    grid.innerHTML = `<div class="empty-state">
+      <div class="empty-icon"><svg viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg></div>
+      <h2>No thumbnails here</h2>
+      <p>This board is empty. Hit <strong>Add</strong> to drop in your first thumbnail.</p>
+      <button class="add-btn" onclick="openThumbModal()" style="margin-top:4px">
+        <svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg><span>Add</span>
+      </button>
+    </div>`;
+    return;
+  }
+
+  grid.className = currentView==='list' ? 'thumbnail-list' : 'thumbnail-grid';
+  grid.innerHTML = list.map(t=>`
+    <div class="video-card${currentView==='list'?' list-item':''}"
+         draggable="true" data-id="${t.id}"
+         ondragstart="dragStart(event)" ondragover="dragOver(event)" ondrop="drop(event)"
+         onclick="openLink('${t.video_url}',event)">
+      <div class="thumb-wrap">
+        <img src="${t.thumbnail_url}" alt="${t.title}" loading="lazy" onerror="this.style.background='var(--bg-hover)'">
+        <span class="duration">${t.duration}</span>
+        <span class="cat-badge">${t.category}</span>
+        <button class="del-btn" onclick="event.stopPropagation();deleteThumbnail(${t.id})">
+          <svg viewBox="0 0 24 24"><path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </div>
+      <div class="video-info">
+        <div class="avatar">${t.channel.charAt(0).toUpperCase()}</div>
+        <div class="video-details">
+          <div class="video-title">${t.title}</div>
+          <div class="channel-name">${t.channel}</div>
+          <div class="video-meta">${t.views} views · ${t.time}</div>
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+// ─── VIEW TOGGLE ──────────────────────────────────────────────
+function setView(v,btn){
+  currentView = v;
+  document.querySelectorAll('.view-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderGrid();
+}
+
+// ─── DRAG & DROP ──────────────────────────────────────────────
+let dragId = null;
+function dragStart(e){ dragId=parseInt(e.currentTarget.dataset.id); e.currentTarget.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; }
+function dragOver(e){ e.preventDefault(); e.dataTransfer.dropEffect='move'; }
+function drop(e){
+  e.preventDefault();
+  if(!cur()) return;
+  const targetId = parseInt(e.currentTarget.dataset.id);
+  if(dragId===targetId) return;
+  const arr = cur().thumbnails;
+  const fi = arr.findIndex(t=>t.id===dragId);
+  const ti = arr.findIndex(t=>t.id===targetId);
+  const [item] = arr.splice(fi,1);
+  arr.splice(ti,0,item);
+  persist(); renderGrid();
+}
+document.addEventListener('dragend',function(e){ e.target.classList.remove('dragging'); });
+
+// ─── DROPDOWN ─────────────────────────────────────────────────
+function toggleDropdown(){ document.getElementById('dropdownMenu').classList.toggle('active'); }
+
+async function clearThumbnails(){
+  if(!cur()) return;
+  if(!confirm('Clear all thumbnails from "'+cur().emoji + ' ' + cur().name+'"? This can\'t be undone.')) return;
+  try {
+    const res = await fetch(`/api/boards/${activeBoardId}/thumbnails`, { method: 'DELETE' });
+    if (!res.ok) throw new Error('Failed to clear thumbnails');
+    await loadThumbnails(activeBoardId);
+    renderSidebar(); renderGrid();
+    toast('All thumbnails cleared.','success');
+  } catch (err) {
+    console.error(err);
+    toast('Failed to clear thumbnails.', 'error');
+  }
+  document.getElementById('dropdownMenu').classList.remove('active');
+}
+
+// ─── TOAST ────────────────────────────────────────────────────
+let toastTimer;
+function toast(msg,type){
+  const el = document.getElementById('toast');
+  document.getElementById('toastMsg').textContent = msg;
+  el.className = 'toast '+type+' active';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>el.classList.remove('active'),2800);
+}
+</script>
+</body>
+</html>
